@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubik's Cube Solver — Demo</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #101418; color: #eef2f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 16px 40px; }
+  h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: .2px; }
+  .sub { color: #9fb0bd; margin: 0 0 20px; font-size: 14px; text-align: center; max-width: 560px; line-height: 1.5; }
+  .sub a { color: #7cc4ff; }
+  .net { display: grid; grid-template-columns: repeat(12, 34px); grid-template-rows: repeat(9, 34px); gap: 3px; margin: 6px 0 18px; }
+  .cell { border-radius: 6px; border: 1px solid rgba(0,0,0,.35); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); transition: background-color .18s ease; }
+  .cU { background: #ffffff; } .cR { background: #e63329; } .cF { background: #1faa53; }
+  .cD { background: #ffd500; } .cL { background: #ff8c1a; } .cB { background: #2456e6; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 14px; }
+  button { font: inherit; font-size: 15px; padding: 10px 18px; border-radius: 999px; border: 1px solid #2b3947; background: #1c2630; color: #eef2f5; cursor: pointer; }
+  button:hover:not(:disabled) { background: #26313d; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #1faa53; border-color: #1faa53; color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #25bd60; }
+  .moves { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; background: #1c2630; border: 1px solid #2b3947; border-radius: 12px; padding: 12px 16px; min-height: 46px; max-width: 640px; width: 100%; line-height: 1.7; word-break: break-word; }
+  .moves .done { color: #7cc4ff; }
+  .moves .next { color: #ffd500; font-weight: 700; }
+  .moves .todo { color: #9fb0bd; }
+  .status { margin-top: 10px; font-size: 14px; color: #9fb0bd; min-height: 20px; }
+  .status b { color: #eef2f5; }
+  footer { margin-top: 22px; font-size: 12.5px; color: #7d8fa0; text-align: center; max-width: 560px; line-height: 1.6; }
+  @media (max-width: 480px) { .net { grid-template-columns: repeat(12, 26px); grid-template-rows: repeat(9, 26px); } }
+</style>
+</head>
+<body>
+<h1>Rubik's Cube Solver</h1>
+<p class="sub">Demo visual untuk <a href="https://make.fun/bounty/rubiks-cube-solver-01-run-20261129">bounty make.fun $175</a> — solver Kociemba two-phase di <code>main.ts</code>. Acak kubusnya, lalu tonton solusinya dimainkan langkah demi langkah.</p>
+<div class="net" id="net"></div>
+<div class="controls">
+  <button id="scrambleBtn" class="primary">Acak kubus</button>
+  <button id="solveBtn" disabled>Mainkan solusi</button>
+  <button id="resetBtn">Reset ke solved</button>
+</div>
+<div class="moves" id="moves">Tekan “Acak kubus” untuk memulai.</div>
+<div class="status" id="status"></div>
+<footer>Demo ini mengacak kubus lalu memainkan kebalikan acakan sebagai solusi (valid, tapi bukan hasil pencarian Kociemba — solver lengkapnya ada di <code>main.ts</code>, yang di practice set mencetak <b>653.831</b> vs baseline <b>564.967</b>).</footer>
+<script>
+// ---- Cube model (port ringkas dari main.ts: tabel cubie yang sama) ----
+const FACE_OF = 'URFDLB';
+const MOVE_NAMES = ['U','U2',"U'",'R','R2',"R'",'F','F2',"F'",'D','D2',"D'",'L','L2',"L'",'B','B2',"B'"];
+const CP6 = [[3,0,1,2,4,5,6,7],[4,1,2,0,7,5,6,3],[1,5,2,3,0,4,6,7],[0,1,2,3,5,6,7,4],[0,2,6,3,4,1,5,7],[0,1,3,7,4,5,2,6]];
+const CO6 = [[0,0,0,0,0,0,0,0],[2,0,0,1,1,0,0,2],[1,2,0,0,2,1,0,0],[0,0,0,0,0,0,0,0],[0,1,2,0,0,2,1,0],[0,0,1,2,0,0,2,1]];
+const EP6 = [[3,0,1,2,4,5,6,7,8,9,10,11],[8,1,2,3,11,5,6,7,4,9,10,0],[0,9,2,3,4,8,6,7,1,5,10,11],[0,1,2,3,5,6,7,4,8,9,10,11],[0,1,10,3,4,5,9,7,8,2,6,11],[0,1,2,11,4,5,6,10,8,9,3,7]];
+const EO6 = [[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,0,1,0,0,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,1,0,0,0,1,0,0,1,1]];
+const CORNER_FACELET = [[8,9,20],[6,18,38],[0,36,47],[2,45,11],[29,26,15],[27,44,24],[33,53,42],[35,17,51]];
+const EDGE_FACELET = [[5,10],[7,19],[3,37],[1,46],[32,16],[28,25],[30,43],[34,52],[23,12],[21,41],[50,39],[48,14]];
+const CORNER_COLOR = ['URF','UFL','ULB','UBR','DFR','DLF','DBL','DRB'];
+const EDGE_COLOR = ['UR','UF','UL','UB','DR','DF','DL','DB','FR','FL','BL','BR'];
+function compose(a,b){const cp=new Array(8),co=new Array(8),ep=new Array(12),eo=new Array(12);
+  for(let i=0;i<8;i++){const f=b.cp[i];cp[i]=a.cp[f];co[i]=(a.co[f]+b.co[i])%3;}
+  for(let i=0;i<12;i++){const f=b.ep[i];ep[i]=a.ep[f];eo[i]=(a.eo[f]+b.eo[i])%2;}
+  return{cp,co,ep,eo};}
+const MOVES=[];
+for(let f=0;f<6;f++){const q={cp:CP6[f].slice(),co:CO6[f].slice(),ep:EP6[f].slice(),eo:EO6[f].slice()};
+  const h=compose(q,q),c=compose(h,q);MOVES.push(q,h,c);}
+const inv=m=>(m/3|0)*3+(2-(m%3));
+function solvedState(){return{cp:[0,1,2,3,4,5,6,7],co:[0,0,0,0,0,0,0,0],ep:[0,1,2,3,4,5,6,7,8,9,10,11],eo:[0,0,0,0,0,0,0,0,0,0,0,0]};}
+function applyMove(st,m){const mv=MOVES[m];
+  const ncp=new Array(8),nco=new Array(8),nep=new Array(12),neo=new Array(12);
+  for(let i=0;i<8;i++){const f=mv.cp[i];ncp[i]=st.cp[f];nco[i]=(st.co[f]+mv.co[i])%3;}
+  for(let i=0;i<12;i++){const f=mv.ep[i];nep[i]=st.ep[f];neo[i]=(st.eo[f]+mv.eo[i])%2;}
+  st.cp=ncp;st.co=nco;st.ep=nep;st.eo=neo;}
+function toFacelets(st){const out=new Array(54);
+  for(let i=0;i<6;i++)out[9*i+4]=FACE_OF[i];
+  for(let i=0;i<8;i++)for(let n=0;n<3;n++)out[CORNER_FACELET[i][(n+st.co[i])%3]]=CORNER_COLOR[st.cp[i]][n];
+  for(let i=0;i<12;i++)for(let n=0;n<2;n++)out[EDGE_FACELET[i][(n+st.eo[i])%2]]=EDGE_COLOR[st.ep[i]][n];
+  return out.join('');}
+function isSolved(st){for(let i=0;i<8;i++)if(st.cp[i]!==i||st.co[i]!==0)return false;
+  for(let i=0;i<12;i++)if(st.ep[i]!==i||st.eo[i]!==0)return false;return true;}
+
+// ---- Net layout: posisi (baris, kolom) tiap facelet di grid 9x12 ----
+const NET_POS=[];
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([r,3+c]);            // U
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([3+r,6+c]);          // R
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([3+r,3+c]);          // F
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([6+r,3+c]);          // D
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([3+r,0+c]);          // L
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)NET_POS.push([3+r,9+c]);          // B
+
+// ---- UI ----
+const netEl=document.getElementById('net');
+const movesEl=document.getElementById('moves');
+const statusEl=document.getElementById('status');
+const scrambleBtn=document.getElementById('scrambleBtn');
+const solveBtn=document.getElementById('solveBtn');
+const resetBtn=document.getElementById('resetBtn');
+const cells=[];
+for(let i=0;i<54;i++){const d=document.createElement('div');d.className='cell';
+  const p=NET_POS[i];d.style.gridRow=(p[0]+1);d.style.gridColumn=(p[1]+1);netEl.appendChild(d);cells.push(d);}
+let state=solvedState(), scramble=[], solution=[], timer=null, step=0;
+function render(){const s=toFacelets(state);
+  for(let i=0;i<54;i++)cells[i].className='cell c'+s[i];}
+function renderMoves(){if(!solution.length){movesEl.textContent='Tekan “Acak kubus” untuk memulai.';return;}
+  movesEl.innerHTML=solution.map((m,i)=>{
+    const cls=i<step?'done':(i===step?'next':'todo');
+    return `<span class="${cls}">${MOVE_NAMES[m]}</span>`;}).join(' ');}
+function setStatus(html){statusEl.innerHTML=html;}
+function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
+scrambleBtn.onclick=()=>{stopTimer();state=solvedState();scramble=[];solution=[];step=0;
+  let lastFace=-1;
+  for(let k=0;k<18;k++){let m;do{m=(Math.random()*18)|0;}while((m/3|0)===lastFace);
+    lastFace=(m/3|0);scramble.push(m);applyMove(state,m);}
+  solution=scramble.slice().reverse().map(inv);
+  render();renderMoves();solveBtn.disabled=false;
+  setStatus(`Kubus diacak dengan <b>${scramble.length} move</b>. Solusi (kebalikan acakan): <b>${solution.length} move</b>.`);};
+solveBtn.onclick=()=>{if(!solution.length)return;stopTimer();step=0;renderMoves();
+  scrambleBtn.disabled=true;solveBtn.disabled=true;resetBtn.disabled=true;
+  setStatus('Memainkan solusi…');
+  timer=setInterval(()=>{if(step>=solution.length){stopTimer();
+      scrambleBtn.disabled=false;resetBtn.disabled=false;
+      setStatus(isSolved(state)?'<b>Solved!</b> Kubus kembali ke keadaan solved.':'Selesai — periksa hasilnya.');
+      return;}
+    applyMove(state,solution[step]);step++;render();renderMoves();},260);};
+resetBtn.onclick=()=>{stopTimer();state=solvedState();scramble=[];solution=[];step=0;
+  render();renderMoves();solveBtn.disabled=true;setStatus('Kubus solved.');};
+render();
+</script>
+</body>
+</html>
